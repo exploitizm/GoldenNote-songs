@@ -1,0 +1,56 @@
+name: Song submission
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # Keep all build scripts and executables on the trusted base commit.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the proposed chart against main
+        env:
+          NUMBER: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --filter=blob:limit=1048577 origin "refs/pull/$NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          make build/inspect
+          python3 tools/catalogue.py --pr "$HEAD_SHA"
+
+  merge:
+    needs: validate
+    if: ${{ !github.event.pull_request.draft && vars.AUTO_MERGE_SONGS == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Merge the validated revision and dispatch Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(gh api "repos/$REPO/pulls/$NUMBER" --jq .base.ref)" = main
+          test "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$BASE_SHA"
+          merged=$(gh api --method PUT "repos/$REPO/pulls/$NUMBER/merge" \
+            -f sha="$HEAD_SHA" -f merge_method=squash --jq .merged)
+          test "$merged" = true
+          # Pushes made with GITHUB_TOKEN do not start the push workflow.
+          gh workflow run publish.yml --repo "$REPO" --ref main
