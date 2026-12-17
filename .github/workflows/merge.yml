@@ -1,0 +1,69 @@
+name: Verify song for merge
+on:
+  workflow_run:
+    workflows: [Song submission]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.check.outputs.number }}
+      draft: ${{ steps.check.outputs.draft }}
+      base: ${{ steps.check.outputs.base }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Independently verify the current PR using main
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # A fork can change the PR workflow. Never trust its outputs or artifacts.
+          NUMBER=$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" \
+            --jq '.[] | select(.state == "open" and .base.ref == "main") | .number')
+          [[ "$NUMBER" =~ ^[0-9]+$ ]]
+          test "$(gh api "repos/$REPO/pulls/$NUMBER" --jq .head.sha)" = "$HEAD_SHA"
+          echo "number=$NUMBER" >> "$GITHUB_OUTPUT"
+          echo "draft=$(gh api "repos/$REPO/pulls/$NUMBER" --jq .draft)" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          unset GH_TOKEN
+          bash tools/check-submission.sh
+
+  merge:
+    needs: verify
+    if: vars.AUTO_MERGE_SONGS == 'true' && needs.verify.outputs.draft == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Merge the validated revision and dispatch Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ needs.verify.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BASE_SHA: ${{ needs.verify.outputs.base }}
+        run: |
+          test "$(gh api "repos/$REPO/pulls/$NUMBER" --jq 'select(.state == "open" and .draft == false) | .base.ref')" = main
+          test "$(gh api "repos/$REPO/commits/main" --jq .sha)" = "$BASE_SHA"
+          merged=$(gh api --method PUT "repos/$REPO/pulls/$NUMBER/merge" \
+            -f sha="$HEAD_SHA" -f merge_method=squash --jq .merged)
+          test "$merged" = true
+          # Pushes made with GITHUB_TOKEN do not start the push workflow.
+          gh workflow run publish.yml --repo "$REPO" --ref main

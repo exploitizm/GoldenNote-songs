@@ -52,11 +52,13 @@ inside a dedicated community directory. The game client integration is still pla
 5. Try a real single-chart PR and check its hash in the deployed feed. If another PR
    lands first, update the branch with main to trigger fresh validation.
 
-The submission workflow runs trusted base code on `pull_request_target`. Never check
-out PR code in this workflow. A read-only job inspects the diff and reads one Git blob.
-A separate write job checks the base and merges the tested head SHA. It dispatches
-publication explicitly because token-driven pushes skip push workflows. Human pushes
-to main also publish. If deployment fails, rerun **Publish catalogue** on main.
+The read-only submission check runs on `pull_request`. A separate `workflow_run`
+job looks up the open PR on GitHub and repeats validation using trusted main code.
+It reads a single proposed Git blob without checking out the PR or using its artifacts.
+A separate write job skips merging unless the switch is enabled, the PR is ready,
+and the base and head still match. It dispatches publication explicitly because
+token-driven pushes skip push workflows. Human pushes to main also publish.
+If deployment fails, rerun **Publish catalogue** on main.
 
 The eligibility check deliberately fails for maintenance changes. Review these
 manually and run `make test catalogue` before merging. Avoid making the song-only
