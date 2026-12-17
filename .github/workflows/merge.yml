@@ -40,6 +40,7 @@ jobs:
           echo "draft=$(gh api "repos/$REPO/pulls/$NUMBER" --jq .draft)" >> "$GITHUB_OUTPUT"
           echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           unset GH_TOKEN
+          export NUMBER
           bash tools/check-submission.sh
 
   merge:
