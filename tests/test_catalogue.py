@@ -119,6 +119,12 @@ class Repository(unittest.TestCase):
         self.song.write_bytes(b"x" * (catalogue.LIMIT + 1))
         self.assertIn(b"1 MiB", self.pr())
 
+    def test_packs_follow_manifest_order(self):
+        other = CHART.replace(b"PKfpExampl1", b"PKfpExampl2")
+        manifest = catalogue.generate([(SONG, CHART), ("songs/a/a-song.txt", other)], self.root)
+        self.assertEqual(manifest["packSize"], 128)
+        self.assertEqual((self.root / "packs/0.bin").read_bytes(), other + CHART)
+
     def test_publish(self):
         self.song.write_bytes(CHART)
         self.cli("--publish")

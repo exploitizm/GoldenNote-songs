@@ -1,8 +1,10 @@
 # GoldenNote songs
 
 Community UltraStar charts for GoldenNote. Each chart references a YouTube video.
-The repository starts with an empty catalogue. The example under tests/ is excluded
-from publication.
+The initial collection comes from AllKaraoke charts in a Windows library.
+Original creator and source fields are retained where available. The validator
+checks scoring data and file structure. Playback and timing have not been manually
+tested for every song. The fixture under tests/ is excluded from publication.
 
 [Submit a song](CONTRIBUTING.md) · [Validation rules](CONTRIBUTING.md#chart-rules)
 
@@ -32,9 +34,14 @@ The JSON has `schemaVersion` 1, a deterministic content hash in `version`,
 - `fingerprint` and `fingerprintVersion` for matching online scoring charts.
   Lyrics can change without changing a fingerprint. Use SHA-256 for file updates.
 
+For a first install, `packSize` groups consecutive songs in manifest order.
+Each zero-based `packs/0.bin`, `packs/1.bin`, … concatenates those exact files.
+Split at the listed byte counts and verify each SHA-256 before use. Groups over
+8 MiB are omitted. Fetch individual files for those groups and small updates.
+
 A client can skip unchanged versions, download changed hashes and identify removals by
 missing IDs. Keep the last good catalogue until every update verifies. Only manage files
-inside a dedicated community directory. The game client integration is still planned.
+inside a dedicated community directory. Game support requires a build with community sync.
 
 ## GitHub setup for maintainers
 

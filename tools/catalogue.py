@@ -14,6 +14,8 @@ import unicodedata
 
 INSPECT = Path(__file__).resolve().parents[1] / "build/inspect"
 LIMIT = 1 << 20
+PACK_SIZE = 128
+PACK_LIMIT = 8 << 20
 PATH = re.compile(r"songs/([a-z0-9])/\1[a-z0-9]*(?:-[a-z0-9]+)+\.txt")
 
 
@@ -112,6 +114,18 @@ def generate(files, output=None):
     digest = hashlib.sha256(json.dumps(songs, sort_keys=True).encode()).hexdigest()
     manifest = dict(schemaVersion=1, version=digest, totalSongs=len(songs), songs=songs)
     if output:
+        # Initial installs can fetch consecutive groups in manifest order. The
+        # individual byte counts and hashes also authenticate each slice of a pack.
+        manifest["packSize"] = PACK_SIZE
+        packs = output / "packs"
+        packs.mkdir(exist_ok=True)
+        for start in range(0, len(songs), PACK_SIZE):
+            group = songs[start:start + PACK_SIZE]
+            if sum(item["bytes"] for item in group) > PACK_LIMIT:
+                continue
+            with (packs / f"{start // PACK_SIZE}.bin").open("wb") as pack:
+                for item in group:
+                    pack.write((output / item["path"]).read_bytes())
         (output / "catalogue.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest
